@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>字幕工坊</title><link rel="icon" href="mark.svg" type="image/svg+xml"><link rel="stylesheet" href="app.css"><script src="app.js" defer></script>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+<symbol id="mark" viewBox="0 0 24 24"><rect x="2.75" y="4.5" width="18.5" height="15" rx="3"/><path d="M6.5 11h4m3.5 0h3.5m-11 4h11"/></symbol>
+<symbol id="link" viewBox="0 0 24 24"><path d="m10 13 4-4m-4.5-2 2-2a4 4 0 0 1 5.66 5.66l-2.16 2.16m-1-.82-4 4m5.5 1-2 2a4 4 0 0 1-5.66-5.66L10 11.18" transform="translate(-.4 0)"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+<symbol id="folder-icon" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+</defs></svg>
+<header class="mast"><div class="frame mast-row"><span class="brand"><span class="mark"><svg class="icon"><use href="#mark"/></svg></span>字幕工坊</span><span class="formats">SRT <b>·</b> VTT</span></div></header>
+<main class="frame workspace">
+<section class="intro" aria-labelledby="title">
+<div class="intro-text"><p class="language">日语音轨 <span aria-hidden="true">→</span> 简体中文字幕</p><h1 id="title">字幕工作台</h1></div>
+<svg class="wave" viewBox="0 0 460 148" aria-hidden="true" fill="none">
+<defs><pattern id="grid" width="28" height="24" patternUnits="userSpaceOnUse"><path d="M28 0H0V24" stroke="#c5d8ce" stroke-opacity=".18"/></pattern><linearGradient id="fade"><stop stop-color="#ccf68d" stop-opacity=".18"/><stop offset=".65" stop-color="#ccf68d"/><stop offset="1" stop-color="#ccf68d" stop-opacity=".42"/></linearGradient></defs>
+<rect x="0" y="10" width="460" height="120" fill="url(#grid)"/><path d="M0 76h460" stroke="#c5d8ce" stroke-opacity=".2"/>
+<path d="M10 74v4m9-7v10m9-8v6m9-10v14m9-19v24m9-15v6m9-12v18m9-24v30m9-37v44m9-24v4m9-15v26m9-35v44m9-33v22m9-17v12m9-26v40m9-47v54m9-38v22m9-16v10m9-12v14m9-9v4m9-10v16m9-37v58m9-40v22m9-18v14m9-34v54m9-49v44m9-29v14m9-15v16m9-10v4m9-10v16m9-21v26m9-36v46m9-53v60m9-54v48m9-39v30m9-21v12m9-26v40m9-31v22m9-14v6m9-10v14m9-13v12m9-17v22m9-29v36m9-26v16m9-18v20m9-15v10m9-13v16m9-11v6m9-6v6m9-4v2" stroke="url(#fade)" stroke-width="2" stroke-linecap="round"/>
+<path d="M295 13v117" stroke="#ccf68d" stroke-opacity=".62"/><circle cx="295" cy="13" r="3" fill="#ccf68d"/>
+</svg></section>
+<div class="notice" id="connection" role="status" hidden>暂时无法读取任务状态，正在重新连接。</div>
+<div class="desk">
+<form id="job-form" class="panel" novalidate>
+<h2>新建任务</h2>
+<label class="field source" for="source"><span>素材链接</span><span class="input-wrap"><svg class="icon"><use href="#link"/></svg><input id="source" type="url" maxlength="8192" autocomplete="off" spellcheck="false" placeholder="粘贴 MissAV 或可读媒体链接" required></span></label>
+<div class="models">
+<label class="field" for="asr"><span>识别模型</span><select id="asr"><option value="local">Qwen3-ASR · 本机</option><option value="groq">Whisper Large v3 · Groq</option><option value="openai">Whisper-1 · OpenAI</option></select></label>
+<label class="field" for="translate"><span>翻译模型</span><select id="translate"><option value="bundled">Qwen2.5 3B · 本机</option><option value="openai">GPT-4o mini · OpenAI</option></select></label>
+</div>
+<p id="privacy" class="muted privacy">识别与翻译均在本机完成。</p>
+<p id="form-error" class="notice error" role="alert" hidden></p>
+<div class="form-actions"><button class="primary" id="start" type="submit" disabled>生成字幕<svg class="icon"><use href="#arrow"/></svg></button></div>
+</form>
+<section class="panel task" aria-labelledby="task-title">
+<div class="task-head"><h2 id="task-title">任务进度</h2><span id="task-state" class="badge">未开始</span></div>
+<p class="task-source" id="task-source" hidden></p>
+<p id="status-text" class="status-text" aria-live="polite">提交链接后，这里会显示处理进度。</p>
+<ol class="steps" id="steps">
+<li><span class="step-dot"></span><span>解析链接</span><small></small></li>
+<li><span class="step-dot"></span><span>提取音轨</span><small></small></li>
+<li><span class="step-dot"></span><span>识别日语</span><small></small></li>
+<li><span class="step-dot"></span><span>翻译字幕</span><small></small></li>
+<li><span class="step-dot"></span><span>导出文件</span><small></small></li>
+</ol>
+<div class="chunk" id="chunk" hidden><progress id="progress" aria-label="已保存分段" max="1" value="0"></progress><span id="metrics" class="muted"></span></div>
+<div id="task-actions" class="task-actions" hidden>
+<button id="resume" type="button" class="primary" hidden>继续上次任务<svg class="icon"><use href="#arrow"/></svg></button>
+<button id="cancel" type="button" hidden>停止并保留进度</button>
+<button id="folder" type="button" hidden><svg class="icon"><use href="#folder-icon"/></svg>打开输出目录</button>
+</div>
+</section></div>
+</main></body></html>
