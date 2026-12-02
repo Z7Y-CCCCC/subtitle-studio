@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>字幕工坊</title><link rel="icon" href="mark.svg" type="image/svg+xml"><link rel="stylesheet" href="app.css"><script src="app.js" defer></script>
+<title>字幕工坊</title><link rel="icon" href="mark.svg" type="image/svg+xml"><link rel="stylesheet" href="app.css"><script src="setup.js" defer></script><script src="app.js" defer></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -11,8 +11,9 @@
 <symbol id="link" viewBox="0 0 24 24"><path d="m10 13 4-4m-4.5-2 2-2a4 4 0 0 1 5.66 5.66l-2.16 2.16m-1-.82-4 4m5.5 1-2 2a4 4 0 0 1-5.66-5.66L10 11.18" transform="translate(-.4 0)"/></symbol>
 <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
 <symbol id="folder-icon" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="settings" viewBox="0 0 24 24"><path d="M4 7h5m6 0h5M4 17h9m5 0h2"/><circle cx="12" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></symbol>
 </defs></svg>
-<header class="mast"><div class="frame mast-row"><span class="brand"><span class="mark"><svg class="icon"><use href="#mark"/></svg></span>字幕工坊</span><span class="formats">SRT <b>·</b> VTT</span></div></header>
+<header class="mast"><div class="frame mast-row"><span class="brand"><span class="mark"><svg class="icon"><use href="#mark"/></svg></span>字幕工坊</span><button class="manage" id="model-manage" type="button"><svg class="icon"><use href="#settings"/></svg>管理模型</button></div></header>
 <main class="frame workspace">
 <section class="intro" aria-labelledby="title">
 <div class="intro-text"><p class="language">日语音轨 <span aria-hidden="true">→</span> 简体中文字幕</p><h1 id="title">字幕工作台</h1></div>
@@ -22,16 +23,20 @@
 <path d="M10 74v4m9-7v10m9-8v6m9-10v14m9-19v24m9-15v6m9-12v18m9-24v30m9-37v44m9-24v4m9-15v26m9-35v44m9-33v22m9-17v12m9-26v40m9-47v54m9-38v22m9-16v10m9-12v14m9-9v4m9-10v16m9-37v58m9-40v22m9-18v14m9-34v54m9-49v44m9-29v14m9-15v16m9-10v4m9-10v16m9-21v26m9-36v46m9-53v60m9-54v48m9-39v30m9-21v12m9-26v40m9-31v22m9-14v6m9-10v14m9-13v12m9-17v22m9-29v36m9-26v16m9-18v20m9-15v10m9-13v16m9-11v6m9-6v6m9-4v2" stroke="url(#fade)" stroke-width="2" stroke-linecap="round"/>
 <path d="M295 13v117" stroke="#ccf68d" stroke-opacity=".62"/><circle cx="295" cy="13" r="3" fill="#ccf68d"/>
 </svg></section>
+<section class="setup panel" id="setup" aria-labelledby="setup-title" hidden>
+<div class="setup-info"><p class="setup-kicker" id="setup-kicker">首次使用</p><h2 id="setup-title">先连接一个模型服务</h2><p id="setup-copy"></p><p class="setup-status" id="setup-status" role="status" hidden></p></div>
+<div class="setup-actions"><button class="primary" id="setup-action" type="button"></button><button id="setup-recheck" type="button" hidden>重新检测</button></div>
+</section>
 <div class="notice" id="connection" role="status" hidden>暂时无法读取任务状态，正在重新连接。</div>
 <div class="desk">
 <form id="job-form" class="panel" novalidate>
 <h2>新建任务</h2>
 <label class="field source" for="source"><span>素材链接</span><span class="input-wrap"><svg class="icon"><use href="#link"/></svg><input id="source" type="url" maxlength="8192" autocomplete="off" spellcheck="false" placeholder="粘贴 MissAV 或可读媒体链接" required></span></label>
 <div class="models">
-<label class="field" for="asr"><span>识别模型</span><select id="asr"><option value="local">Qwen3-ASR · 本机</option><option value="groq">Whisper Large v3 · Groq</option><option value="openai">Whisper-1 · OpenAI</option></select></label>
-<label class="field" for="translate"><span>翻译模型</span><select id="translate"><option value="bundled">Qwen2.5 3B · 本机</option><option value="openai">GPT-4o mini · OpenAI</option></select></label>
+<label class="field" for="asr"><span>识别模型</span><select id="asr" disabled><option value="">请选择识别模型</option></select></label>
+<label class="field" for="translate"><span>翻译模型</span><select id="translate" disabled><option value="">请选择翻译模型</option></select></label>
 </div>
-<p id="privacy" class="muted privacy">识别与翻译均在本机完成。</p>
+<p id="privacy" class="muted privacy"></p>
 <p id="form-error" class="notice error" role="alert" hidden></p>
 <div class="form-actions"><button class="primary" id="start" type="submit" disabled>生成字幕<svg class="icon"><use href="#arrow"/></svg></button></div>
 </form>
@@ -53,4 +58,31 @@
 <button id="folder" type="button" hidden><svg class="icon"><use href="#folder-icon"/></svg>打开输出目录</button>
 </div>
 </section></div>
-</main></body></html>
+</main>
+<dialog id="models-dialog" aria-labelledby="models-title">
+<form id="service-form" novalidate>
+<header class="dialog-head"><div><p class="setup-kicker">识别与翻译</p><h2 id="models-title">管理模型</h2></div><button id="dialog-close" type="button" class="plain">关闭</button></header>
+<div class="dialog-body">
+<label class="field" for="service-kind"><span>模型服务</span><select id="service-kind" autofocus></select></label>
+<p id="service-note" class="muted service-note"></p>
+<div id="custom-fields" class="custom-fields" hidden>
+<label class="field" for="service-name"><span>显示名称</span><input id="service-name" maxlength="40" placeholder="例如：本机 Qwen"></label>
+<label class="field" for="service-url"><span>API 地址</span><input id="service-url" type="url" maxlength="350" spellcheck="false" placeholder="例如：http://127.0.0.1:11434/v1"></label>
+<label class="field" for="service-model"><span>模型 ID</span><input id="service-model" maxlength="140" spellcheck="false" placeholder="例如：qwen2.5:7b"></label>
+</div>
+<label class="field key-label" for="service-key"><span id="key-label">API Key</span><input id="service-key" type="password" autocomplete="off" spellcheck="false" maxlength="4096" placeholder="粘贴你的 API Key"></label>
+<div class="service-links">
+<button id="service-key-help" type="button" class="text-button">获取 Groq API Key ↗</button>
+<span class="muted">密钥由 Windows 加密保存在本机。</span>
+</div>
+<p class="notice error" id="service-error" role="alert" hidden></p>
+<p class="muted service-wait" role="status" id="service-wait" hidden></p>
+</div>
+<footer class="dialog-footer">
+<button id="service-remove" type="button" class="danger" hidden>移除</button>
+<button id="service-cancel-remove" type="button" hidden>保留模型</button>
+<button id="service-save" type="submit" class="primary">测试并启用</button>
+</footer>
+</form>
+</dialog>
+</body></html>

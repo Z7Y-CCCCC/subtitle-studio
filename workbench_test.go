@@ -94,7 +94,14 @@ func TestWorkbenchLocalMedia(t *testing.T) {
 	}
 	s := &Studio{root: filepath.Join(root, "data"), python: py, tools: toolPath()}
 	t.Cleanup(s.cancel)
-	if e := s.start(jobRequest{Source: file.URL + "/clip.wav", ASR: "local", Translate: "bundled"}); e != nil {
+	req := jobRequest{Source: file.URL + "/clip.wav", ASR: "local", Translate: "bundled"}
+	if os.Getenv("SUBTITLE_STUDIO_INTEGRATION_PROVIDER") == "groq" {
+		if os.Getenv("GROQ_API_KEY") == "" {
+			t.Skip("missing explicitly configured Groq key")
+		}
+		req.ASR, req.Translate = "groq", "groq"
+	}
+	if e := s.start(req); e != nil {
 		t.Fatal(e)
 	}
 	for deadline := time.Now().Add(4 * time.Minute); time.Now().Before(deadline); time.Sleep(150 * time.Millisecond) {

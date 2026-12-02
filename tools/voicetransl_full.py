@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import time
+from srt_codec import read_srt, stamp
 
 CACHE=Path(os.environ['LOCALAPPDATA'])/'VoiceTransl-Codex'
 
@@ -39,7 +40,6 @@ def reference_for(row,refs):
 
 
 def prepare_part(i,refs,*,run,native,source,total,part,film=True,context_hint='',aligner=False):
-    import pysrt
     core_start=i*part;core_end=min(total,(i+1)*part)
     extract_start=max(0,core_start-2);extract_end=min(total,core_end+2)
     stem=f'part-{i:03d}'
@@ -75,7 +75,7 @@ def prepare_part(i,refs,*,run,native,source,total,part,film=True,context_hint=''
         aligned_used=False
         if aligner and aligner_model.is_file():
             try:
-                raw_check=pysrt.open(str(prefix)+'.srt',encoding='utf-8')
+                raw_check=read_srt(str(prefix)+'.srt')
                 if len(raw_check)>0:
                     aligned_prefix=native/(stem+'.aligned')
                     al_args=[str(exe),'--align-only','-am',str(aligner_model),'-f',str(wav),
@@ -89,19 +89,19 @@ def prepare_part(i,refs,*,run,native,source,total,part,film=True,context_hint=''
                             al_res=subprocess.run(al_args,stdout=f,stderr=subprocess.STDOUT,env=env,timeout=180)
                     aligned_srt=Path(str(aligned_prefix)+'.srt')
                     if al_res.returncode==0 and aligned_srt.is_file():
-                        aligned_check=pysrt.open(str(aligned_srt),encoding='utf-8')
+                        aligned_check=read_srt(aligned_srt)
                         if len(aligned_check)==len(raw_check):
                             aligned_srt.replace(Path(str(prefix)+'.srt'))
                             aligned_used=True
             except Exception:
                 pass
         save(success,{'ok':True,'seconds':round(time.monotonic()-start,2),'extract_start':extract_start,'extract_end':extract_end,'word_alignment':aligned_used})
-    raw=pysrt.open(str(prefix)+'.srt',encoding='utf-8')
+    raw=read_srt(str(prefix)+'.srt')
     rows=[];skipped=[]
     for a in raw:
-        start=max(core_start,extract_start+a.start.ordinal/1000)
-        end=min(core_end,extract_start+a.end.ordinal/1000)
-        midpoint=extract_start+(a.start.ordinal+a.end.ordinal)/2000
+        start=max(core_start,extract_start+a.start/1000)
+        end=min(core_end,extract_start+a.end/1000)
+        midpoint=extract_start+(a.start+a.end)/2000
         text=a.text.strip()
         if not(core_start<=midpoint<core_end) or end<=start:continue
         if nonverbal(text,end-start,film=film):
@@ -110,13 +110,14 @@ def prepare_part(i,refs,*,run,native,source,total,part,film=True,context_hint=''
         if rows and start<rows[-1]['end']:start=rows[-1]['end']
         if end<=start:continue
         rows.append({'start':round(start,3),'end':round(end,3),'message':text})
-    srt=pysrt.SubRipFile()
+    srt=[]
     references={}
     for n,row in enumerate(rows,1):
-        srt.append(pysrt.SubRipItem(n,pysrt.SubRipTime(milliseconds=round(row['start']*1000)),pysrt.SubRipTime(milliseconds=round(row['end']*1000)),row['message']))
+        start_stamp,end_stamp=stamp(round(row['start']*1000)),stamp(round(row['end']*1000))
+        srt.append(f"{n}\n{start_stamp} --> {end_stamp}\n{row['message']}\n\n")
         ref=reference_for(row,refs)
         if ref:references[str(n)]=ref
-    srt.save(str(run/(stem+'.ja.srt')),encoding='utf-8')
+    (run/(stem+'.ja.srt')).write_text(''.join(srt),encoding='utf-8')
     save(run/(stem+'.references.json'),references)
     save(run/(stem+'.ready.json'),{'ok':True,'part':i,'start':core_start,'end':core_end,'source_cues':len(rows),'skipped_nonverbal':len(skipped),'skipped':skipped,'rows':rows})
     count=max(1,int((total+part-0.001)//part))

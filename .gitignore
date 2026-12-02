@@ -20,3 +20,6 @@ __pycache__/
 /output/
 /jobs/
 /last-job.json
+/dist/
+/runtime/
+/model-services.json

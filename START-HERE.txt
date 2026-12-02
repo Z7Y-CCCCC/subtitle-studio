@@ -1,0 +1,10 @@
+字幕工坊 · Windows 10/11（x64）
+
+1. 完整解压 ZIP，再双击文件夹里的 SubtitleStudio.exe。不要只拖出 EXE。
+2. 点「连接 Groq」→「获取 Groq API Key」，在 Groq 登录并创建自己的 Key，再粘贴回字幕工坊，点「测试并启用」。
+3. 如首页提示缺少媒体工具，点「准备媒体工具」。会从 GitHub 下载 FFmpeg（约 114 MB），校验通过后装到本机应用数据目录，不需要管理员权限。
+4. 粘贴来源允许程序读取的点播链接，点「生成字幕」。完成后点「打开输出目录」。
+
+完整版内含 Python，无需安装本机识别或翻译模型。Groq 免费套餐有用量限制；使用云端时，识别发送音轨，翻译发送识别得到的文字。测试只发送软件自带的静音和短句。
+如 Windows 提示缺少 Edge WebView2，请从微软安装 Evergreen Runtime：https://developer.microsoft.com/microsoft-edge/webview2/
+遇到站点登录、浏览器验证或 DRM，软件不会绕过。

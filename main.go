@@ -26,7 +26,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-//go:embed web/index.html web/app.css web/app.js web/mark.svg worker.py
+//go:embed web/index.html web/app.css web/app.js web/setup.js web/mark.svg worker.py
 var bundled embed.FS
 
 type Status struct {
@@ -254,6 +254,8 @@ type Studio struct {
 	cmd                      *exec.Cmd
 	stopDone                 chan struct{}
 	jobSaved                 bool
+	services                 servicesState
+	runtime                  runtimeManager
 }
 
 func token() string {
@@ -295,6 +297,13 @@ func (s *Studio) start(req jobRequest) error {
 	defer s.Unlock()
 	if s.cmd != nil || s.stopDone != nil || s.status.Active {
 		return errors.New("已有任务正在运行。")
+	}
+	if err := s.fillService(&cfg); err != nil {
+		return err
+	}
+	bin, err := s.runtimePath(cfg)
+	if err != nil {
+		return err
 	}
 	if s.tools == "" {
 		return errors.New("找不到现有工作区的 tools 目录。请保留 EXE 在项目内，或设置 SUBTITLE_STUDIO_TOOLS。")
@@ -341,7 +350,16 @@ func (s *Studio) start(req jobRequest) error {
 	}
 	cmd := exec.Command(s.python, "-X", "utf8", workerPath, dir)
 	hidden(cmd)
-	cmd.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8", "SUBTITLE_STUDIO_TOOLS="+s.tools)
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		if !strings.EqualFold(name, "GROQ_API_KEY") && !strings.EqualFold(name, "OPENAI_API_KEY") {
+			cmd.Env = append(cmd.Env, entry)
+		}
+	}
+	cmd.Env = append(cmd.Env, "PYTHONIOENCODING=utf-8", "SUBTITLE_STUDIO_TOOLS="+s.tools)
+	if bin != "" {
+		cmd.Env = append(cmd.Env, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
 	cmd.Stdin = bytes.NewReader(raw)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
@@ -562,6 +580,15 @@ func (s *Studio) api(next http.Handler) http.Handler {
 			}
 		}
 		fail := func(e error) { w.WriteHeader(400); send(w, map[string]string{"error": e.Error()}) }
+		read := func(dest any) bool {
+			d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 12000))
+			d.DisallowUnknownFields()
+			return d.Decode(dest) == nil
+		}
+		if r.Method == "GET" && r.URL.Path == "/api/setup" {
+			send(w, s.setupSnapshot())
+			return
+		}
 		if r.Method == "GET" && r.URL.Path == "/api/status" {
 			send(w, s.snapshot())
 			return
@@ -571,6 +598,51 @@ func (s *Studio) api(next http.Handler) http.Handler {
 			return
 		}
 		switch r.URL.Path {
+		case "/api/prepare-media":
+			if e := s.prepareFFmpeg(); e != nil {
+				fail(e)
+				return
+			}
+		case "/api/setup-recheck":
+			s.refreshRuntime()
+		case "/api/setup-help":
+			var req struct{ Which string }
+			if !read(&req) {
+				fail(errors.New("请求格式有误。"))
+				return
+			}
+			link := map[string]string{
+				"groq":     "https://console.groq.com/keys",
+				"openai":   "https://platform.openai.com/api-keys",
+				"download": "https://github.com/Z7Y-CCCCC/subtitle-studio/releases/latest",
+			}[req.Which]
+			if link == "" || exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", link).Start() != nil {
+				fail(errors.New("未能打开浏览器。"))
+				return
+			}
+		case "/api/setup-save":
+			var req serviceInput
+			if !read(&req) {
+				fail(errors.New("配置格式有误。"))
+				return
+			}
+			id, e := s.saveService(r.Context(), req)
+			if e != nil {
+				fail(e)
+				return
+			}
+			send(w, map[string]string{"id": id})
+			return
+		case "/api/setup-remove":
+			var req struct{ ID string }
+			if !read(&req) {
+				fail(errors.New("配置格式有误。"))
+				return
+			}
+			if e := s.removeService(req.ID); e != nil {
+				fail(e)
+				return
+			}
 		case "/api/start":
 			var req jobRequest
 			d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 12000))
@@ -611,18 +683,20 @@ func (s *Studio) api(next http.Handler) http.Handler {
 
 func main() {
 	base := os.Getenv("LOCALAPPDATA")
-	studio := &Studio{root: filepath.Join(base, "SubtitleStudio"), tools: toolPath(), python: filepath.Join(base, "VoiceTransl-Codex", "venv", "Scripts", "python.exe")}
+	studio := &Studio{root: filepath.Join(base, "SubtitleStudio"), tools: toolPath()}
 	if p := os.Getenv("SUBTITLE_STUDIO_DATA"); filepath.IsAbs(p) {
 		studio.root = filepath.Clean(p)
 	}
 	if p := os.Getenv("SUBTITLE_STUDIO_PYTHON"); p != "" {
 		studio.python = p
 	}
+	exe, _ := os.Executable()
+	studio.discover(filepath.Dir(exe), base)
 	studio.restore()
 	assets, _ := fs.Sub(bundled, "web")
 	app := application.New(application.Options{Name: "字幕工坊", Description: "音轨与字幕工作台",
 		Assets:     application.AssetOptions{Handler: application.AssetFileServerFS(assets), Middleware: studio.api},
-		OnShutdown: studio.cancel,
+		OnShutdown: func() { studio.cancelPreparation(); studio.cancel() },
 	})
 	app.Window.NewWithOptions(application.WebviewWindowOptions{Title: "字幕工坊", Width: 1140, Height: 760, MinWidth: 610, MinHeight: 600, URL: "/", BackgroundColour: application.NewRGB(244, 243, 239)})
 	if err := app.Run(); err != nil {

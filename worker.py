@@ -3,6 +3,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed
 import contextlib
 import csv
 import hashlib
+import ipaddress
 import json
 import math
 import os
@@ -20,10 +21,10 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 import httpx
-import pysrt
 
 sys.path.insert(0, os.environ['SUBTITLE_STUDIO_TOOLS'])
 import url_to_srt as media
+from srt_codec import read_srt
 media.ensure_ffmpeg_in_path()
 from subtitle_context import (
     ADULT_STYLE_ANCHORS,
@@ -79,9 +80,14 @@ def run(args, **kw):
     return subprocess.run(args,env=media.clean_env(),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**kw)
 
 
+def is_loopback(host):
+    if host=='localhost':return True
+    try:return ipaddress.ip_address(host).is_loopback
+    except ValueError:return False
+
 def endpoint(url, loopback=False):
     u=urlsplit(url)
-    local=u.hostname in {'127.0.0.1','localhost','::1'}
+    local=is_loopback(u.hostname)
     if (not u.hostname or u.username is not None or u.password is not None or u.query or u.fragment
             or u.scheme not in ('http','https') or (u.scheme=='http' and not local) or (loopback and not local)):
         raise media.JobError('接口需要 HTTPS；本地模型只允许回环地址。')
@@ -111,7 +117,7 @@ def _provider_client(proxy):
         return _provider_clients[proxy]
 
 def call(url, token='', **kw):
-    local_api=urlsplit(url).hostname in {'127.0.0.1','localhost','::1'}
+    local_api=is_loopback(urlsplit(url).hostname)
     use_proxy=(not local_api) and bool(_detect_system_proxy())
     headers={'Authorization':f'Bearer {token}'} if token else {}
     def _rewind_files():
@@ -137,7 +143,7 @@ def call(url, token='', **kw):
         if r.status_code!=429:break
         body=r.text.lower()
         if 'per day' in body or '(tpd)' in body or attempt==2:
-            raise media.JobError('服务达到配额或限流。已经生成的字幕仍可导出，切换其他模型可从断点继续。')
+            raise media.JobError('服务达到配额或限流。你可以稍后重试，或切换模型后继续上次任务。')
         retry=media.positive(r.headers.get('retry-after')) or 8
         time.sleep(min(retry,60))
     if r.status_code>=300:
@@ -148,10 +154,13 @@ def call(url, token='', **kw):
 
 def provider(cfg, stage):
     kind=cfg.get(stage,'local')
+    token=cfg.get('asrToken' if stage=='asr' else 'trToken','')
     if kind=='groq':
-        return GROQ, 'whisper-large-v3' if stage=='asr' else 'qwen/qwen3.8-27b', key_for('GROQ_API_KEY')
+        return GROQ, 'whisper-large-v3' if stage=='asr' else 'openai/gpt-oss-20b', token or key_for('GROQ_API_KEY')
     if kind=='openai':
-        return 'https://api.openai.com/v1','whisper-1' if stage=='asr' else cfg.get('trModel') or 'gpt-4o-mini',key_for('OPENAI_API_KEY')
+        return 'https://api.openai.com/v1','whisper-1' if stage=='asr' else 'gpt-4o-mini',token or key_for('OPENAI_API_KEY')
+    if kind.startswith('custom-') and stage=='translate':
+        return endpoint(cfg['trURL']),cfg['trModel'],token
     prefix='asr' if stage=='asr' else 'tr'
     return endpoint(cfg.get(prefix+'URL',''),kind=='local'),cfg.get(prefix+'Model',''),key_for(cfg.get(prefix+'Key','')) if kind!='local' else ''
 
@@ -1427,7 +1436,9 @@ def translate(cfg, service, rows, history, state=None, parsed_glossary=None, on_
             properties={str(j):{'type':'string','minLength':1} for j in range(1,len(batch)+1)}
             req['response_format']={'type':'json_schema','json_schema':{'name':'caption_rows','strict':True,'schema':{
                 'type':'object','properties':properties,'required':list(properties),'additionalProperties':False}}}
-        if cfg['translate']=='groq':req['reasoning_effort']='none'
+        if cfg['translate'] in ('groq','openai'):
+            req['max_completion_tokens']=req.pop('max_tokens')
+        if cfg['translate']=='groq':req['reasoning_effort']='low'
         cached=None
         if cache is not None:
             # The bundled server uses a different ephemeral port on every run.
@@ -1587,24 +1598,24 @@ def _recover_legacy_checkpoint(job, valid_chunks):
     if not (ja_file.is_file() and zh_file.is_file() and valid_chunks):
         return None
     try:
-        ja_srt=pysrt.open(str(ja_file),encoding='utf-8-sig')
-        zh_srt=pysrt.open(str(zh_file),encoding='utf-8-sig')
+        ja_srt=read_srt(ja_file)
+        zh_srt=read_srt(zh_file)
     except Exception:
         return None
     n=min(len(ja_srt),len(zh_srt))
     if n<=0:
         return None
-    last_zh_end=zh_srt[n-1].end.ordinal/1000.0
+    last_zh_end=zh_srt[n-1].end/1000.0
     done_chunks=sum(1 for _,cs,_ in valid_chunks if cs<last_zh_end-0.5)
     if done_chunks<=0:
         return None
     cutoff=valid_chunks[done_chunks-1][2]+0.5
     ja_rows=[]; zh_rows=[]; hist=[]
     for j_it, z_it in zip(ja_srt[:n], zh_srt[:n]):
-        s=j_it.start.ordinal/1000.0; e=j_it.end.ordinal/1000.0
+        s=j_it.start/1000.0; e=j_it.end/1000.0
         if (s+e)/2.0>cutoff:break
         ja_rows.append({'start':s,'end':e,'message':j_it.text})
-        zh_rows.append({'start':z_it.start.ordinal/1000.0,'end':z_it.end.ordinal/1000.0,'message':z_it.text})
+        zh_rows.append({'start':z_it.start/1000.0,'end':z_it.end/1000.0,'message':z_it.text})
         hist.append({'ja':j_it.text,'zh':z_it.text})
     rev=[]
     rev_p=job/'context-review.json'

@@ -1,26 +1,14 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const steps=[...$('steps').children];
-const modelKeys=['asr','translate'];
-const prefKey='subtitle-studio-models-v2';
-function syncModels() {
-  const a=$('asr').value!=='local', t=$('translate').value!=='bundled';
-  $('privacy').textContent=a && t ? '云端服务会接收音频和识别文本，可能产生费用。' : a ? '识别服务会接收音频，可能产生费用。' : t ? '翻译服务仅接收识别文本，可能产生费用。' : '识别与翻译均在本机完成。';
-}
 function setText(el,value){if(el.textContent!==value)el.textContent=value;}
 function show(el,yes){el.hidden=!yes;}
-function models(){return Object.fromEntries(modelKeys.map(k=>[k,$(k).value]));}
-try {
-  const saved=JSON.parse(localStorage.getItem(prefKey)||localStorage.getItem('subtitle-studio-settings-v1')||'{}');
-  for(const k of modelKeys)if([...$(k).options].some(o=>o.value===saved?.[k]))$(k).value=saved[k];
-}catch{}
-for(const k of modelKeys)$(k).onchange=()=>{syncModels();try{localStorage.setItem(prefKey,JSON.stringify(models()));}catch{}};
+const steps=[...$('steps').children];
 let initialized=false;
 let state=null,last='',connected=false,read=null,pending='',timer,failures=0;
 const busy=()=>!!state?.job?.active;
 function locks(){
-  $('start').disabled=!connected||!!pending||busy();
-  $('resume').disabled=!connected||!!pending||busy();
+  $('start').disabled=!connected||!!pending||busy()||!readyForJobs();
+  $('resume').disabled=!connected||!!pending||busy()||!readyForJobs();
   $('cancel').disabled=!connected||!!pending||state?.job?.stage==='stopping';
   $('folder').disabled=!connected||!!pending;
 }
@@ -70,10 +58,7 @@ async function refresh(){
     const data=await api('status',undefined,request.signal);
     if(read!==request)return;
     if(!data.job)throw Error('任务状态无效。');
-    if(!initialized && data.resume && data.job.id) {
-      for(const k of modelKeys)if([...$(k).options].some(o=>o.value===data.job[k]))$(k).value=data.job[k];
-      syncModels();
-    }
+    if(!initialized && data.resume && data.job.id) preferSavedJob(data.job);
     initialized=true;state=data;connected=true;failures=0;show($('connection'),false);
     const key=JSON.stringify(data);
     if(key!==last){render(data);last=key;}
@@ -97,18 +82,18 @@ async function mutate(path,data){
 }
 $('job-form').onsubmit=e=>{
   e.preventDefault();
-  if(busy()||pending||!connected)return;
+  if(busy()||pending||!connected||!readyForJobs())return;
   const source=$('source').value.trim();
   try{const u=new URL(source);if(!['https:','http:'].includes(u.protocol)||!u.hostname||u.username||u.password)throw Error();}
   catch{error('请粘贴完整的 HTTP 或 HTTPS 播放链接。');$('source').focus();return;}
-  mutate('start',{...models(),source});
+  mutate('start',{...modelPair(),source});
 };
 $('resume').onclick=()=>{
   if(!state?.resume?.id||busy())return;
-  mutate('start',{...models(),resumeId:state.resume.id});
+  mutate('start',{...modelPair(),resumeId:state.resume.id});
 };
 $('cancel').onclick=()=>mutate('cancel',{});
 $('folder').onclick=()=>mutate('folder',{});
 document.addEventListener('visibilitychange',()=>document.hidden?schedule():refresh());
 window.addEventListener('online',refresh);
-syncModels();render({job:{}});refresh();
+render({job:{}});refreshSetup().finally(refresh);

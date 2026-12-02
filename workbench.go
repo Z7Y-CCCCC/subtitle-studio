@@ -26,6 +26,10 @@ type jobConfig struct {
 	Timing    string `json:"timing"`
 	Theme     string `json:"theme"`
 	Resume    bool   `json:"resume,omitempty"`
+	ASRToken  string `json:"asrToken,omitempty"`
+	TRToken   string `json:"trToken,omitempty"`
+	TRURL     string `json:"trURL,omitempty"`
+	TRModel   string `json:"trModel,omitempty"`
 }
 
 func newJobConfig(r jobRequest) (jobConfig, error) {
@@ -44,20 +48,9 @@ func newJobConfig(r jobRequest) (jobConfig, error) {
 	if c.ASR != "local" && c.ASR != "groq" && c.ASR != "openai" {
 		return c, errors.New("请选择列表中的识别模型。")
 	}
-	if c.Translate != "bundled" && c.Translate != "openai" {
+	if c.Translate != "bundled" && c.Translate != "openai" && c.Translate != "groq" &&
+		(!strings.HasPrefix(c.Translate, "custom-") || !validJobID(strings.TrimPrefix(c.Translate, "custom-"))) {
 		return c, errors.New("请选择列表中的翻译模型。")
-	}
-	for _, v := range []string{c.ASR, c.Translate} {
-		key := ""
-		if v == "groq" {
-			key = "GROQ_API_KEY"
-		}
-		if v == "openai" {
-			key = "OPENAI_API_KEY"
-		}
-		if key != "" && strings.TrimSpace(os.Getenv(key)) == "" {
-			return c, errors.New("所选云端模型未配置 " + key + "。请使用本机模型，或配置后重启应用。")
-		}
 	}
 	return c, nil
 }
